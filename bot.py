@@ -18,23 +18,24 @@ def neighbors(cell, width, height):
             yield direction, target
 
 
-def cell_danger(snakes, you, food, width, height):
-    """Return occupied squares and potential equal-or-larger enemy heads."""
+def cell_danger(snakes, you, width, height):
+    """Return occupied cells, dangerous head moves, and attack targets."""
     occupied = set()
     for snake in snakes:
-        body = list(map(point, snake["body"]))
-        occupied.update(body[:-1])
-        if any(target in food for _, target in neighbors(body[0], width, height)):
-            occupied.add(body[-1])
+        body = snake["body"]
+        occupied.update(map(point, body[:-1] if snake["health"] < 100 else body))
 
-    threatened = {
-        target
-        for snake in snakes
-        if snake["id"] != you["id"] and len(snake["body"]) >= len(you["body"])
-        for _, target in neighbors(point(snake["head"]), width, height)
-        if target not in occupied
-    }
-    return occupied, threatened
+    threatened = set()
+    attack = set()
+    for snake in snakes:
+        if snake["id"] == you["id"]:
+            continue
+        targets = threatened if len(snake["body"]) >= len(you["body"]) else attack
+        targets.update(
+            target for _, target in neighbors(point(snake["head"]), width, height)
+            if target not in occupied
+        )
+    return occupied, threatened, attack - threatened
 
 
 def flood_fill(start, blocked, width, height, limit=256):
@@ -73,7 +74,7 @@ def bfs_distance(start, goals, blocked, width, height, limit=256):
 
 
 def move(game_state):
-    deadline = perf_counter() + 0.35
+    deadline = perf_counter() + 0.04
     board = game_state["board"]
     you = game_state["you"]
     width, height = board["width"], board["height"]
@@ -83,7 +84,7 @@ def move(game_state):
     hazard_damage = game_state.get("game", {}).get("ruleset", {}).get(
         "settings", {}
     ).get("hazardDamagePerTurn", 14)
-    occupied, threatened = cell_danger(board["snakes"], you, food, width, height)
+    occupied, threatened, attack = cell_danger(board["snakes"], you, width, height)
     candidates = []
     for direction, target in neighbors(head, width, height):
         if target in occupied:
@@ -96,31 +97,22 @@ def move(game_state):
     if not candidates:
         return {"move": next(iter(dict(neighbors(head, width, height))), "up")}
 
-    # Establish a fallback before evaluating paths.
-    candidates.sort(key=lambda item: (item[2] > 0, item[1] not in threatened,
-                                      item[2]), reverse=True)
-    best_direction = candidates[0][0]
+    def safety(candidate):
+        _, target, health = candidate
+        return health > 0, target not in threatened, target in attack
+
+    best_priority = max(map(safety, candidates))
+    finalists = [candidate for candidate in candidates if safety(candidate) == best_priority]
+    best_direction = finalists[0][0]
     best_score = None
-    length = len(you["body"])
-    for direction, target, health in candidates:
+    for direction, target, health in finalists:
         if perf_counter() >= deadline:
             break
-        space = flood_fill(target, occupied, width, height)
+        space = flood_fill(target, occupied, width, height, limit=width * height)
         distance = bfs_distance(target, food, occupied | (hazards - {target}),
                                 width, height)
-        reachable_food = distance is not None and distance <= health
-        room_needed = length + (target in food)
-        food_value = 0
-        if reachable_food:
-            food_value = (8 + max(0, 85 - you["health"])) / (distance + 1)
-        score = (
-            health > 0,
-            target not in threatened,
-            space >= room_needed,
-            you["health"] > 25 or reachable_food,
-            min(space, 2 * room_needed) + food_value - (health < 15) * 12
-            - (target in hazards) * hazard_damage,
-        )
+        score = (space, distance is not None and distance <= health,
+                 -distance if distance is not None else 0, health)
         if best_score is None or score > best_score:
             best_direction, best_score = direction, score
     return {"move": best_direction}
