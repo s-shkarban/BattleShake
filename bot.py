@@ -18,12 +18,16 @@ def neighbors(cell, width, height):
             yield direction, target
 
 
-def cell_danger(snakes, you, width, height):
+def cell_danger(snakes, you, width, height, food=frozenset()):
     """Return occupied cells, dangerous head moves, and attack targets."""
     occupied = set()
     for snake in snakes:
         body = snake["body"]
-        occupied.update(map(point, body[:-1] if snake["health"] < 100 else body))
+        can_eat = snake["id"] != you["id"] and any(
+            target in food for _, target in neighbors(point(snake["head"]), width, height)
+        )
+        tail_moves = snake["health"] < 100 and not can_eat
+        occupied.update(map(point, body[:-1] if tail_moves else body))
 
     threatened = set()
     attack = set()
@@ -84,7 +88,7 @@ def move(game_state):
     hazard_damage = game_state.get("game", {}).get("ruleset", {}).get(
         "settings", {}
     ).get("hazardDamagePerTurn", 14)
-    occupied, threatened, attack = cell_danger(board["snakes"], you, width, height)
+    occupied, threatened, attack = cell_danger(board["snakes"], you, width, height, food)
     candidates = []
     for direction, target in neighbors(head, width, height):
         if target in occupied:
@@ -99,20 +103,31 @@ def move(game_state):
 
     def safety(candidate):
         _, target, health = candidate
-        return health > 0, target not in threatened, target in attack
+        return health > 0, target not in threatened
 
     best_priority = max(map(safety, candidates))
     finalists = [candidate for candidate in candidates if safety(candidate) == best_priority]
     best_direction = finalists[0][0]
     best_score = None
+    food_blocked = occupied | hazards
+    food_is_urgent = you["health"] <= 25
     for direction, target, health in finalists:
         if perf_counter() >= deadline:
             break
-        space = flood_fill(target, occupied, width, height, limit=width * height)
-        distance = bfs_distance(target, food, occupied | (hazards - {target}),
-                                width, height)
-        score = (space, distance is not None and distance <= health,
-                 -distance if distance is not None else 0, health)
+        has_exit = any(
+            cell not in occupied and (
+                (100 if cell in food else health - 1)
+                - (hazard_damage if cell in hazards else 0) > 0
+            )
+            for _, cell in neighbors(target, width, height)
+        )
+        space = flood_fill(target, occupied, width, height, limit=1024)
+        distance = bfs_distance(target, food, food_blocked - {target}, width, height)
+        can_reach_food = distance is not None and distance <= health
+        food_distance = -distance if can_reach_food else float("-inf")
+        score = (has_exit, can_reach_food if food_is_urgent else False,
+                 food_distance if food_is_urgent else 0, target in attack,
+                 space, food_distance, health)
         if best_score is None or score > best_score:
             best_direction, best_score = direction, score
     return {"move": best_direction}
