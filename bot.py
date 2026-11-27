@@ -77,6 +77,40 @@ def bfs_distance(start, goals, blocked, width, height, limit=256):
     return None
 
 
+def escape_depth(body, target, health, food, hazards, enemy_cells, width, height,
+                 hazard_damage):
+    """Check up to two subsequent moves with our own tail advancing."""
+    remaining_food = food - {target}
+    next_body = (target,) + (body if target in food else body[:-1])
+
+    def search(current_body, current_health, available_food, depth):
+        if depth == 0:
+            return 0
+        occupied = set(current_body)
+        tail = current_body[-1]
+        tail_moves = tail not in current_body[:-1]
+        best = 0
+        for _, cell in neighbors(current_body[0], width, height):
+            eating = cell in available_food
+            if cell in enemy_cells or (
+                cell in occupied and (cell != tail or eating or not tail_moves)
+            ):
+                continue
+            new_health = 100 if eating else current_health - 1
+            if cell in hazards:
+                new_health -= hazard_damage
+            if new_health <= 0:
+                continue
+            new_body = (cell,) + (current_body if eating else current_body[:-1])
+            best = max(best, 1 + search(new_body, new_health, available_food - {cell},
+                                        depth - 1))
+            if best == depth:
+                break
+        return best
+
+    return search(next_body, health, remaining_food, 2)
+
+
 def move(game_state):
     deadline = perf_counter() + 0.04
     board = game_state["board"]
@@ -89,9 +123,11 @@ def move(game_state):
         "settings", {}
     ).get("hazardDamagePerTurn", 14)
     occupied, threatened, attack = cell_danger(board["snakes"], you, width, height, food)
+    body = tuple(map(point, you["body"]))
+    enemy_cells = occupied - set(body)
     candidates = []
     for direction, target in neighbors(head, width, height):
-        if target in occupied:
+        if target in occupied or (target == body[-1] and target in food):
             continue
         health = 100 if target in food else you["health"] - 1
         if target in hazards:
@@ -114,18 +150,13 @@ def move(game_state):
     for direction, target, health in finalists:
         if perf_counter() >= deadline:
             break
-        has_exit = any(
-            cell not in occupied and (
-                (100 if cell in food else health - 1)
-                - (hazard_damage if cell in hazards else 0) > 0
-            )
-            for _, cell in neighbors(target, width, height)
-        )
+        escape = escape_depth(body, target, health, food, hazards, enemy_cells,
+                              width, height, hazard_damage)
         space = flood_fill(target, occupied, width, height, limit=1024)
         distance = bfs_distance(target, food, food_blocked - {target}, width, height)
         can_reach_food = distance is not None and distance <= health
         food_distance = -distance if can_reach_food else float("-inf")
-        score = (has_exit, can_reach_food if food_is_urgent else False,
+        score = (escape, can_reach_food if food_is_urgent else False,
                  food_distance if food_is_urgent else 0, target in attack,
                  space, food_distance, health)
         if best_score is None or score > best_score:
