@@ -1,6 +1,8 @@
-﻿from flask import Flask, request
+import os
 
-from bot import move
+from flask import Flask, request
+
+from bot import legacy_move, move
 
 app = Flask(__name__)
 
@@ -19,4 +21,5 @@ def lifecycle():
 
 @app.post("/move")
 def handle_move():
-    return move(request.get_json())
+    choose_move = legacy_move if os.environ.get("BATTLESNAKE_LEGACY") == "1" else move
+    return choose_move(request.get_json())

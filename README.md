@@ -1,6 +1,6 @@
-﻿# Battlesnake
+# Battlesnake
 
-Требуется Python 3.9 или новее.
+Требуется Python 3.10 или новее.
 
 ```powershell
 python -m pip install -r requirements.txt

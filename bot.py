@@ -2,6 +2,8 @@
 from collections import deque
 from time import perf_counter
 
+from duel import duel_move
+
 DIRECTIONS = {"up": (0, 1), "down": (0, -1),
               "left": (-1, 0), "right": (1, 0)}
 
@@ -142,7 +144,7 @@ def duel_escape_depth(body, target, health, food, hazards, occupied, enemy,
                         width, height, hazard_damage)
 
 
-def move(game_state):
+def legacy_move(game_state):
     deadline = perf_counter() + 0.04
     board = game_state["board"]
     you = game_state["you"]
@@ -202,3 +204,11 @@ def move(game_state):
         if best_score is None or score > best_score:
             best_direction, best_score = direction, score
     return {"move": best_direction}
+
+
+def move(game_state: dict) -> dict[str, str]:
+    started = perf_counter()
+    ruleset = game_state.get("game", {}).get("ruleset", {}).get("name", "standard")
+    if ruleset == "standard" and len(game_state["board"]["snakes"]) == 2:
+        return {"move": duel_move(game_state, started)}
+    return legacy_move(game_state)
