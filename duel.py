@@ -112,7 +112,7 @@ def voronoi(board: FastBoard, position: Position) -> tuple[int, int, int, int]:
 
 def food_value(distance: int, health: int, shorter: bool) -> int:
     """Keep food valuable at full health, especially when behind in length."""
-    urgency = 8 + 8 * shorter + max(0, 65 - health) // 3
+    urgency = 8 + 8 * shorter + max(0, 85 - health) // 3
     return urgency * max(0, 6 - distance) - (80 if distance > health else 0)
 
 
