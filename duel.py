@@ -110,16 +110,21 @@ def voronoi(board: FastBoard, position: Position) -> tuple[int, int, int, int]:
     return territory, distance_a, distance_b, seen_a.bit_count()
 
 
+def food_value(distance: int, health: int, shorter: bool) -> int:
+    """Keep food valuable at full health, especially when behind in length."""
+    urgency = 8 + 8 * shorter + max(0, 65 - health) // 3
+    return urgency * max(0, 6 - distance) - (80 if distance > health else 0)
+
+
 def evaluate(board: FastBoard, position: Position) -> int:
     ours, theirs, food = position
     length = len(ours.body) - len(theirs.body)
     territory, food_a, food_b, room = voronoi(board, position)
-    score = 15 * territory + 28 * length + 25 * max(-2, min(2, length))
-    score += (ours.health - theirs.health) // 3
+    score = 10 * territory + 52 * length + 45 * max(-2, min(2, length))
+    score += (ours.health - theirs.health) // 2
     if food:
-        urgency_a = 2 + max(0, 40 - ours.health) // 2 + (length < 0) * 4
-        urgency_b = 2 + max(0, 40 - theirs.health) // 2 + (length > 0) * 4
-        score += urgency_b * min(20, food_b) - urgency_a * min(20, food_a)
+        score += food_value(food_a, ours.health, length < 0)
+        score -= food_value(food_b, theirs.health, length > 0)
 
     y, x = divmod(ours.body[0], board.width)
     ey, ex = divmod(theirs.body[0], board.width)
