@@ -111,6 +111,37 @@ def escape_depth(body, target, health, food, hazards, enemy_cells, width, height
     return search(next_body, health, remaining_food, 2)
 
 
+def duel_escape_depth(body, target, health, food, hazards, occupied, enemy,
+                      width, height, hazard_damage):
+    """Estimate the worst escape depth after a viable opponent reply."""
+    enemy_body = tuple(map(point, enemy["body"]))
+    our_length = len(body) + (target in food)
+    worst = 2
+    found_reply = False
+    for _, reply in neighbors(enemy_body[0], width, height):
+        eating = reply in food
+        enemy_health = 100 if eating else enemy["health"] - 1
+        if reply in hazards:
+            enemy_health -= hazard_damage
+        if reply in occupied or enemy_health <= 0:
+            continue
+        if reply == target:
+            if len(enemy_body) + eating >= our_length:
+                return 0
+            continue
+        found_reply = True
+        projected = {reply, *(enemy_body if eating else enemy_body[:-1])}
+        depth = escape_depth(body, target, health, food - {reply}, hazards,
+                             projected, width, height, hazard_damage)
+        worst = min(worst, depth)
+        if worst == 0:
+            break
+    if found_reply:
+        return worst
+    return escape_depth(body, target, health, food, hazards, set(),
+                        width, height, hazard_damage)
+
+
 def move(game_state):
     deadline = perf_counter() + 0.04
     board = game_state["board"]
@@ -125,6 +156,7 @@ def move(game_state):
     occupied, threatened, attack = cell_danger(board["snakes"], you, width, height, food)
     body = tuple(map(point, you["body"]))
     enemy_cells = occupied - set(body)
+    enemies = [snake for snake in board["snakes"] if snake["id"] != you["id"]]
     candidates = []
     for direction, target in neighbors(head, width, height):
         if target in occupied or (target == body[-1] and target in food):
@@ -152,12 +184,18 @@ def move(game_state):
             break
         escape = escape_depth(body, target, health, food, hazards, enemy_cells,
                               width, height, hazard_damage)
+        if len(enemies) == 1:
+            escape = min(escape, duel_escape_depth(
+                body, target, health, food, hazards, occupied, enemies[0],
+                width, height, hazard_damage,
+            ))
         space = flood_fill(target, occupied, width, height, limit=1024)
         distance = bfs_distance(target, food, food_blocked - {target}, width, height)
         can_reach_food = distance is not None and distance <= health
         food_distance = -distance if can_reach_food else float("-inf")
         score = (escape, can_reach_food if food_is_urgent else False,
-                 food_distance if food_is_urgent else 0, target in attack,
+                 food_distance if food_is_urgent else 0,
+                 space >= len(body) + (target in food), target in attack,
                  space, food_distance, health)
         if best_score is None or score > best_score:
             best_direction, best_score = direction, score
