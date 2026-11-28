@@ -193,10 +193,12 @@ def move(game_state):
         distance = bfs_distance(target, food, food_blocked - {target}, width, height)
         can_reach_food = distance is not None and distance <= health
         food_distance = -distance if can_reach_food else float("-inf")
+        x, y = target
+        interior_axes = int(0 < x < width - 1) + int(0 < y < height - 1)
         score = (escape, can_reach_food if food_is_urgent else False,
                  food_distance if food_is_urgent else 0,
                  space >= len(body) + (target in food), target in attack,
-                 space, food_distance, health)
+                 space, interior_axes, food_distance, health)
         if best_score is None or score > best_score:
             best_direction, best_score = direction, score
     return {"move": best_direction}
