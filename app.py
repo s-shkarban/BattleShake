@@ -9,8 +9,8 @@ app = Flask(__name__)
 
 @app.get("/")
 def info():
-    return {"apiversion": "1", "color": "#3659a2", "head": "default",
-            "tail": "default"}
+    return {"apiversion": "1", "color": "#3659a2", "head": "do-sammy",
+            "tail": "do-sammy"}
 
 
 @app.post("/start")
